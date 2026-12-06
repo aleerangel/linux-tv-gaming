@@ -22,6 +22,7 @@ Automação completa para alternar sem atrito entre **jogar no sofá (TV Roku vi
    - Injeta automaticamente o wrapper `game_launch.sh %command%` (`DRI_PRIME=1` + `MESA_VK_DEVICE_SELECT` + `gamemoderun`) em jogos recém-instalados na Steam (`localconfig.vdf` com backup automático).
 5. **Praticidade de console ("Sofá / Zero teclado"):**
    - **Atalho no Controle (`Select + Start` por ~0,5s):** entra direto no Modo TV (ou restaura o PC ao segurar novamente), rodando em repouso com `0%` de CPU via `select()` em `/dev/input/event*`.
+   - **Controle por Voz via Siri (iPhone / Apple Watch):** micro-servidor HTTP local (`bin/siri_server.py`) protegido por token local (fora do Git) para acionar TV, PC, volume e restauração falando com a Siri.
    - **Modo Notebook automático:** se os monitores externos estiverem desconectados, pula o menu de escolha e já abre direto na tela do note corrigindo a escala.
    - **Não Perturbe automático** no GNOME durante a jogatina + **fallback inteligente de áudio** (volta para o fone USB/Bluetooth se disponível, ou cai para o áudio interno).
 
@@ -54,6 +55,17 @@ cd ~/Projetos/linux-tv-gaming
 ./install.sh
 ```
 *(Na primeira vez que instalar a extensão do GNOME Shell, encerre a sessão do GNOME e entre novamente para ativar a Camada 2).*
+
+### 🎙️ Configurando a Siri no iPhone
+1. Libere a porta `8765/tcp` na rede local do Fedora:
+   ```bash
+   sudo firewall-cmd --add-port=8765/tcp --permanent && sudo firewall-cmd --reload
+   ```
+2. Veja seu link de configuração com token gerado localmente (`~/.config/linux-tv-gaming/siri_token` — nunca vai pro Git):
+   ```bash
+   ~/.local/bin/siri_server.py --info
+   ```
+3. Abra o link `/setup?key=...` no Safari do iPhone, toque em **Copiar URL** e adicione uma ação **"Obter Conteúdo de URL"** no app **Atalhos** com o nome que deseja falar para a Siri (ex.: *"Jogar na TV"*, *"Sair do jogo"*, *"Desligar a TV"*).
 
 ---
 

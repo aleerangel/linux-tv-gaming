@@ -14,7 +14,7 @@ mkdir -p "$BIN_DST" "$CONFIG_DST" "$SYSTEMD_DST/gnome-session.target.wants" "$(d
 chmod +x "$REPO_DIR"/bin/*.py "$REPO_DIR"/bin/game_launch.sh
 
 # 1. Links simbólicos dos scripts em ~/.local/bin
-for script in game_mode.py roku_control.py x11_pin_monitor.py controller_hotkey.py sync_steam_launch_options.py settings.py game_launch.sh; do
+for script in game_mode.py roku_control.py x11_pin_monitor.py controller_hotkey.py siri_server.py sync_steam_launch_options.py settings.py game_launch.sh; do
     ln -sfn "$REPO_DIR/bin/$script" "$BIN_DST/$script"
 done
 echo "  [OK] Scripts vinculados em $BIN_DST"
@@ -28,12 +28,14 @@ rm -rf "$EXT_DST"
 cp -r "$REPO_DIR/gnome-extension/$EXT_UUID" "$EXT_DST"
 echo "  [OK] Extensão GNOME instalada em $EXT_DST"
 
-# 4. Serviço systemd do atalho Select+Start no controle
-ln -sfn "$REPO_DIR/config/systemd/controller-hotkey.service" "$SYSTEMD_DST/controller-hotkey.service"
-ln -sfn "../controller-hotkey.service" "$SYSTEMD_DST/gnome-session.target.wants/controller-hotkey.service"
+# 4. Serviços systemd (atalho no controle + servidor Siri)
+for svc in controller-hotkey.service siri-webhook.service; do
+    ln -sfn "$REPO_DIR/config/systemd/$svc" "$SYSTEMD_DST/$svc"
+    ln -sfn "../$svc" "$SYSTEMD_DST/gnome-session.target.wants/$svc"
+done
 if systemctl --user daemon-reload 2>/dev/null; then
-    systemctl --user restart controller-hotkey.service 2>/dev/null || true
-    echo "  [OK] Serviço controller-hotkey.service ativo"
+    systemctl --user restart controller-hotkey.service siri-webhook.service 2>/dev/null || true
+    echo "  [OK] Serviços controller-hotkey.service e siri-webhook.service ativos"
 fi
 
 # 5. Ativa extensão e atalhos de teclado F6-F10 no GNOME (se dconf/gsettings estiver acessível)

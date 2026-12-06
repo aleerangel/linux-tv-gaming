@@ -31,6 +31,10 @@ DEFAULTS = {
         "hold_seconds": 0.45,
         "cooldown_seconds": 3.0,
     },
+    "siri": {
+        "bind": "0.0.0.0",
+        "port": 8765,
+    },
 }
 
 

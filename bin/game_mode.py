@@ -534,8 +534,48 @@ def exit_game_mode() -> None:
     notify("Modo Jogo", "Big Picture encerrado. Configurações restauradas.")
 
 
+def _current_mode() -> str | None:
+    if not STATE_FILE.exists():
+        return None
+    try:
+        return json.loads(STATE_FILE.read_text()).get("mode")
+    except Exception:
+        return None
+
+
 def main() -> None:
     try:
+        if "--exit" in sys.argv:
+            if STATE_FILE.exists():
+                exit_game_mode()
+            else:
+                subprocess.Popen(
+                    ["steam", "steam://close/bigpicture"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            return
+
+        if "--tv" in sys.argv:
+            cur = _current_mode()
+            if cur == "tv":
+                open_big_picture()
+                return
+            if cur is not None:
+                exit_game_mode()
+            enter_game_mode(forced_choice="tv")
+            return
+
+        if "--pc" in sys.argv:
+            cur = _current_mode()
+            if cur == "pc":
+                open_big_picture()
+                return
+            if cur is not None:
+                exit_game_mode()
+            enter_game_mode(forced_choice="pc")
+            return
+
         is_controller = "--controller-toggle" in sys.argv
         if STATE_FILE.exists():
             exit_game_mode()
