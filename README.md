@@ -2,7 +2,7 @@
 
 Automação completa para alternar sem atrito entre **jogar no sofá (TV Roku via HDMI)**, **jogar na mesa (Monitor Ultrawide)** ou **jogar só na tela do notebook**, mantendo todos os monitores ligados no **GNOME Wayland (Fedora)**.
 
-> **Nota:** Este repositório foi desenhado sob medida para o meu setup pessoal (notebook ASUS Ryzen 9 7940HS + Radeon 780M iGPU + Radeon RX 7600M XT/7700S dGPU, 4 telas e Roku TV), mas todos os conectores, IDs de GPU e saídas de áudio estão centralizados no [`config.json`](config.json) para fácil adaptação.
+> **Nota:** Este repositório foi desenhado sob medida para o meu setup pessoal (notebook ASUS Ryzen 9 7940HS + Radeon 780M iGPU + Radeon RX 7600S dGPU, 4 telas e Roku TV), mas todos os conectores, IDs de GPU e saídas de áudio estão centralizados no [`config.json`](config.json) para fácil adaptação.
 
 ---
 
