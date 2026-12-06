@@ -1,0 +1,94 @@
+import GLib from 'gi://GLib';
+import Gio from 'gi://Gio';
+import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
+
+const STATE_PATH = '/tmp/game_mode_state.json';
+
+export default class GameTvMoverExtension extends Extension {
+    enable() {
+        this._timeouts = new Set();
+        this._winCreatedId = global.display.connect('window-created', (_display, win) => {
+            this._handleWindow(win);
+        });
+    }
+
+    disable() {
+        if (this._winCreatedId) {
+            global.display.disconnect(this._winCreatedId);
+            this._winCreatedId = 0;
+        }
+        for (const id of this._timeouts) {
+            GLib.source_remove(id);
+        }
+        this._timeouts.clear();
+    }
+
+    _getTargetConnector() {
+        try {
+            const file = Gio.File.new_for_path(STATE_PATH);
+            if (!file.query_exists(null))
+                return null;
+            const [ok, bytes] = file.load_contents(null);
+            if (!ok)
+                return null;
+            const text = new TextDecoder().decode(bytes);
+            const data = JSON.parse(text);
+            if (data.mode === 'tv')
+                return 'HDMI-1';
+            if (data.mode === 'pc')
+                return 'DP-1';
+            if (data.mode === 'notebook')
+                return 'eDP-2';
+        } catch (_e) {
+            return null;
+        }
+        return null;
+    }
+
+    _isGameWindow(win) {
+        const wmClass = (win.get_wm_class() || '').toLowerCase();
+        const wmInstance = (win.get_wm_class_instance() || '').toLowerCase();
+        const title = (win.get_title() || '').toLowerCase();
+
+        if (wmClass.startsWith('steam_app_') || wmInstance.startsWith('steam_app_'))
+            return true;
+        if (wmClass.endsWith('.exe') || wmInstance.endsWith('.exe'))
+            return true;
+        if (wmClass.includes('gamescope'))
+            return true;
+        if (wmClass === 'steam' && title.includes('big picture'))
+            return true;
+
+        return false;
+    }
+
+    _moveIfNeeded(win) {
+        const connector = this._getTargetConnector();
+        if (!connector || !this._isGameWindow(win))
+            return;
+
+        const monitorManager = global.backend.get_monitor_manager();
+        const monIdx = monitorManager.get_monitor_for_connector(connector);
+        if (monIdx >= 0 && win.get_monitor() !== monIdx) {
+            win.move_to_monitor(monIdx);
+        }
+    }
+
+    _handleWindow(win) {
+        this._moveIfNeeded(win);
+
+        // Jogos Proton/DX12 costumam definir WM_CLASS ou fullscreen alguns ms após criar a janela
+        for (const delayMs of [150, 600, 1800, 4000]) {
+            const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delayMs, () => {
+                this._timeouts.delete(id);
+                try {
+                    this._moveIfNeeded(win);
+                } catch (_e) {
+                    // Janela já foi fechada
+                }
+                return GLib.SOURCE_REMOVE;
+            });
+            this._timeouts.add(id);
+        }
+    }
+}

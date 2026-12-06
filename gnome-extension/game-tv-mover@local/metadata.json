@@ -1,0 +1,10 @@
+{
+  "uuid": "game-tv-mover@local",
+  "name": "Game TV Mover",
+  "description": "Move automaticamente janelas de jogos para a TV (HDMI-1) ou Monitor 34 (DP-1) conforme /tmp/game_mode_state.json",
+  "shell-version": [
+    "50",
+    "51"
+  ],
+  "version": 1
+}
