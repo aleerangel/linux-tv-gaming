@@ -432,6 +432,7 @@ def enter_game_mode(forced_choice: str | None = None) -> None:
     modes, logical_monitors = parse_gdctl_show()
     prev_layout = {"modes": modes, "logical_monitors": logical_monitors}
     prev_banners = get_show_banners()
+    sync_steam_launch_options.sync_heroic_config()
 
     # Caso 1: Notebook desconectado dos monitores externos -> direto na tela do note sem perguntar
     if not has_external_monitors(modes):

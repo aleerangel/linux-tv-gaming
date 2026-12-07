@@ -54,7 +54,7 @@ export default class GameTvMoverExtension extends Extension {
             return true;
         if (wmClass.endsWith('.exe') || wmInstance.endsWith('.exe'))
             return true;
-        if (wmClass.includes('gamescope'))
+        if (wmClass.includes('gamescope') || wmClass.includes('heroic'))
             return true;
         if (wmClass === 'steam' && title.includes('big picture'))
             return true;

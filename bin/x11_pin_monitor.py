@@ -337,14 +337,14 @@ def is_strict_game_window(dpy: int, w: int, atoms: dict[str, int]) -> tuple[bool
         return False, ""
 
     tokens = cls_lower.split()
-    if any(tok in IGNORE_CLASSES or "heroic" in tok for tok in tokens):
+    if any(tok in IGNORE_CLASSES for tok in tokens):
         return False, ""
 
     steam_game_vals = get_ulong_prop(dpy, w, atoms["steam_game"])
     if steam_game_vals and steam_game_vals[0] > 0:
         return True, f"STEAM_GAME={steam_game_vals[0]} class='{w_cls}'"
 
-    if "steam_app_" in cls_lower or ".exe" in cls_lower:
+    if "steam_app_" in cls_lower or ".exe" in cls_lower or "heroic" in cls_lower:
         return True, f"game_class='{w_cls}'"
 
     return False, ""

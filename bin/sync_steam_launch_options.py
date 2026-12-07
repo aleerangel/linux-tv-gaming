@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
+import json
 import re
 import shutil
+import subprocess
 from pathlib import Path
 
 STEAM_ROOT = Path.home() / ".local/share/Steam"
+HEROIC_DIR = Path.home() / ".var/app/com.heroicgameslauncher.hgl/config/heroic"
 LAUNCH_CMD = f"{Path.home() / '.local/bin/game_launch.sh'} %command%"
 
 SKIP_PREFIXES = (
@@ -168,7 +171,64 @@ def needs_sync() -> bool:
     return False
 
 
+def sync_heroic_config() -> bool:
+    """
+    Garante que o Heroic (Flatpak) esconda sua janela ao ser chamado por atalho da Steam
+    (`hideWindowOnProtocolLaunch: true`) e não fique salvo nas coordenadas (0,0) da tela do note.
+    """
+    store_cfg = HEROIC_DIR / "store/config.json"
+    root_cfg = HEROIC_DIR / "config.json"
+    if not store_cfg.exists() and not root_cfg.exists():
+        return False
+
+    needs_fix = False
+    for p, key_root in ((store_cfg, "settings"), (root_cfg, "defaultSettings")):
+        if not p.exists():
+            continue
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            sec = data.get(key_root, {})
+            if not sec.get("hideWindowOnProtocolLaunch") or not sec.get("nvidiaPrime"):
+                needs_fix = True
+                break
+        except Exception:
+            pass
+
+    if not needs_fix:
+        return False
+
+    # Encerra o Heroic se estiver aberto em bandeja para o Electron não sobrescrever o JSON ao sair
+    subprocess.run(
+        ["flatpak", "kill", "com.heroicgameslauncher.hgl"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+    for p, key_root in ((store_cfg, "settings"), (root_cfg, "defaultSettings")):
+        if not p.exists():
+            continue
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            sec = data.setdefault(key_root, {})
+            sec["hideWindowOnProtocolLaunch"] = True
+            sec["minimizeOnLaunch"] = True
+            sec["nvidiaPrime"] = True
+            env_opts = sec.setdefault("enviromentOptions", [])
+            if not any(isinstance(x, dict) and x.get("key") == "MESA_VK_DEVICE_SELECT" for x in env_opts):
+                env_opts.append({"key": "MESA_VK_DEVICE_SELECT", "value": "1002:7480"})
+            if "window-props" in data and isinstance(data["window-props"], dict):
+                if data["window-props"].get("x", 0) < 1920:
+                    data["window-props"]["x"] = 1920
+                    data["window-props"]["y"] = 0
+            p.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        except Exception:
+            pass
+
+    return True
+
+
 def sync_all() -> list[str]:
+    sync_heroic_config()
     appids = get_installed_game_appids()
     if not appids:
         return []
