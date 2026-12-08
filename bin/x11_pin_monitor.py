@@ -105,6 +105,18 @@ x11.XTranslateCoordinates.argtypes = [
     ctypes.POINTER(ctypes.c_ulong),
 ]
 x11.XTranslateCoordinates.restype = ctypes.c_int
+x11.XGetGeometry.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_ulong,
+    ctypes.POINTER(ctypes.c_ulong),
+    ctypes.POINTER(ctypes.c_int),
+    ctypes.POINTER(ctypes.c_int),
+    ctypes.POINTER(ctypes.c_uint),
+    ctypes.POINTER(ctypes.c_uint),
+    ctypes.POINTER(ctypes.c_uint),
+    ctypes.POINTER(ctypes.c_uint),
+]
+x11.XGetGeometry.restype = ctypes.c_int
 
 xinerama.XineramaQueryScreens.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int)]
 xinerama.XineramaQueryScreens.restype = ctypes.POINTER(XineramaScreenInfo)
@@ -415,7 +427,120 @@ def run_daemon(display_name: bytes) -> None:
         x11.XCloseDisplay(dpy)
 
 
+def get_win_size(dpy: int, win: int) -> tuple[int, int] | None:
+    root_ret = ctypes.c_ulong(0)
+    x_ret = ctypes.c_int(0)
+    y_ret = ctypes.c_int(0)
+    w_ret = ctypes.c_uint(0)
+    h_ret = ctypes.c_uint(0)
+    bw_ret = ctypes.c_uint(0)
+    d_ret = ctypes.c_uint(0)
+    if x11.XGetGeometry(
+        dpy, win,
+        ctypes.byref(root_ret),
+        ctypes.byref(x_ret),
+        ctypes.byref(y_ret),
+        ctypes.byref(w_ret),
+        ctypes.byref(h_ret),
+        ctypes.byref(bw_ret),
+        ctypes.byref(d_ret),
+    ):
+        return int(w_ret.value), int(h_ret.value)
+    return None
+
+
+def place_steam_on_pc(display_name: bytes) -> None:
+    """
+    Ao sair do Big Picture, aguarda a janela desktop da Steam aparecer/redimensionar
+    e centraliza ela perfeitamente dentro do Monitor 34" (DP-1).
+    """
+    dpy = x11.XOpenDisplay(display_name)
+    if not dpy:
+        return
+
+    try:
+        root = x11.XDefaultRootWindow(dpy)
+        atoms = {
+            "client_list": x11.XInternAtom(dpy, b"_NET_CLIENT_LIST", 0),
+            "wm_class": x11.XInternAtom(dpy, b"WM_CLASS", 0),
+            "wm_name": x11.XInternAtom(dpy, b"_NET_WM_NAME", 0),
+            "wm_state": x11.XInternAtom(dpy, b"_NET_WM_STATE", 0),
+            "fs_state": x11.XInternAtom(dpy, b"_NET_WM_STATE_FULLSCREEN", 0),
+            "max_v": x11.XInternAtom(dpy, b"_NET_WM_STATE_MAXIMIZED_VERT", 0),
+            "max_h": x11.XInternAtom(dpy, b"_NET_WM_STATE_MAXIMIZED_HORZ", 0),
+            "moveresize": x11.XInternAtom(dpy, b"_NET_MOVERESIZE_WINDOW", 0),
+        }
+
+        deadline = time.time() + 8.0
+        placed_count = 0
+
+        while time.time() < deadline:
+            screens = get_screens(dpy)
+            if len(screens) <= 1:
+                return
+            pc_screen = pick_screen(screens, "pc")
+            if not pc_screen:
+                return
+
+            for w in get_ulong_prop(dpy, root, atoms["client_list"]):
+                w_cls = get_string_prop(dpy, w, atoms["wm_class"]).lower()
+                if "steam" not in w_cls.split():
+                    continue
+                w_name = get_string_prop(dpy, w, atoms["wm_name"]).lower()
+                if "big picture" in w_name:
+                    continue
+
+                win_states = set(get_ulong_prop(dpy, w, atoms["wm_state"]))
+                if atoms["fs_state"] in win_states:
+                    continue
+
+                sz = get_win_size(dpy, w)
+                if not sz or sz[0] < 600 or sz[1] < 400:
+                    continue
+
+                cur_w, cur_h = sz
+                max_w = int(pc_screen["w"] * 0.85)
+                max_h = int(pc_screen["h"] * 0.88)
+                target_w = min(cur_w, max_w)
+                target_h = min(cur_h, max_h)
+                target_x = pc_screen["x"] + (pc_screen["w"] - target_w) // 2
+                target_y = pc_screen["y"] + (pc_screen["h"] - target_h) // 2
+
+                pos = get_win_pos(dpy, root, w)
+                already_inside = (
+                    pos is not None
+                    and pos[0] >= pc_screen["x"]
+                    and pos[1] >= pc_screen["y"]
+                    and (pos[0] + cur_w) <= (pc_screen["x"] + pc_screen["w"] + 20)
+                    and (pos[1] + cur_h) <= (pc_screen["y"] + pc_screen["h"] + 20)
+                )
+
+                if not already_inside:
+                    # Remove maximização antiga antes de reposicionar para o Mutter aceitar as coordenadas
+                    send_client_msg(dpy, root, w, atoms["wm_state"], 0, atoms["max_v"], atoms["max_h"], 2, 0)
+                    x11.XFlush(dpy)
+                    time.sleep(0.05)
+
+                    flags = (1 << 8) | (1 << 9) | (1 << 10) | (1 << 11) | (2 << 12)
+                    send_client_msg(dpy, root, w, atoms["moveresize"], flags, target_x, target_y, target_w, target_h)
+                    x11.XMoveResizeWindow(dpy, w, target_x, target_y, target_w, target_h)
+                    x11.XFlush(dpy)
+                    log(f"[steam-pc] Steam centralizada no Monitor 34: ({target_x}, {target_y}, {target_w}x{target_h})")
+                    placed_count += 1
+
+            if placed_count >= 2:
+                break
+            time.sleep(0.35)
+    finally:
+        x11.XCloseDisplay(dpy)
+
+
 def main() -> None:
+    if len(sys.argv) >= 2 and sys.argv[1] == "--place-steam-pc":
+        disp = (sys.argv[2] if len(sys.argv) > 2 else os.environ.get("DISPLAY", ":0")).encode("utf-8")
+        place_steam_on_pc(disp)
+        return
+
     if len(sys.argv) >= 2 and sys.argv[1] == "--daemon":
         disp = (sys.argv[2] if len(sys.argv) > 2 else os.environ.get("DISPLAY", ":0")).encode("utf-8")
         run_daemon(disp)

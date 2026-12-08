@@ -510,12 +510,10 @@ def exit_game_mode() -> None:
     except Exception:
         state = {}
 
-    subprocess.Popen(
-        ["steam", "steam://close/bigpicture"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    STATE_FILE.unlink(missing_ok=True)
+    Path("/tmp/game_mode_exit_pc.stamp").write_text(str(time.time()))
 
+    # 1. Restaura o layout dos monitores primeiro para o 34" (DP-1) já estar na posição final
     prev_layout = state.get("prev_layout")
     if prev_layout:
         try:
@@ -528,10 +526,25 @@ def exit_game_mode() -> None:
         prev_sink = state.get("prev_sink")
         roku_control.restore_or_fallback_audio(prev_sink)
 
+    time.sleep(0.35)
+
+    # 2. Fecha o Big Picture e encaixa a janela desktop da Steam certinho no Monitor 34"
+    subprocess.Popen(
+        ["steam", "steam://close/bigpicture"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    pin_script = SCRIPT_DIR / "x11_pin_monitor.py"
+    disp = subprocess.os.environ.get("DISPLAY", ":0")
+    subprocess.Popen(
+        [str(pin_script), "--place-steam-pc", disp],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
     prev_banners = state.get("prev_banners", True)
     set_show_banners(bool(prev_banners))
 
-    STATE_FILE.unlink(missing_ok=True)
     notify("Modo Jogo", "Big Picture encerrado. Configurações restauradas.")
 
 

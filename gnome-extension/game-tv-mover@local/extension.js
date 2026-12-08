@@ -3,6 +3,7 @@ import Gio from 'gi://Gio';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 
 const STATE_PATH = '/tmp/game_mode_state.json';
+const EXIT_STAMP_PATH = '/tmp/game_mode_exit_pc.stamp';
 
 export default class GameTvMoverExtension extends Extension {
     enable() {
@@ -62,8 +63,36 @@ export default class GameTvMoverExtension extends Extension {
         return false;
     }
 
+    _isRecentExitToPc() {
+        try {
+            const file = Gio.File.new_for_path(EXIT_STAMP_PATH);
+            if (!file.query_exists(null))
+                return false;
+            const [ok, bytes] = file.load_contents(null);
+            if (!ok)
+                return false;
+            const ts = parseFloat(new TextDecoder().decode(bytes).trim());
+            return !Number.isNaN(ts) && (Date.now() / 1000 - ts) < 12;
+        } catch (_e) {
+            return false;
+        }
+    }
+
     _moveIfNeeded(win) {
         const connector = this._getTargetConnector();
+        const wmClass = (win.get_wm_class() || '').toLowerCase();
+        const title = (win.get_title() || '').toLowerCase();
+
+        // Ao sair do Big Picture, traz a janela normal da Steam direto para o Monitor 34" (DP-1)
+        if (!connector && wmClass === 'steam' && !title.includes('big picture') && this._isRecentExitToPc()) {
+            const monitorManager = global.backend.get_monitor_manager();
+            const dpIdx = monitorManager.get_monitor_for_connector('DP-1');
+            if (dpIdx >= 0 && win.get_monitor() !== dpIdx) {
+                win.move_to_monitor(dpIdx);
+            }
+            return;
+        }
+
         if (!connector || !this._isGameWindow(win))
             return;
 
