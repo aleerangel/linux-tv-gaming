@@ -92,6 +92,12 @@ def get_local_addresses() -> list[str]:
 
 class ReusableThreadingHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
+    address_family = socket.AF_INET6
+
+    def server_bind(self) -> None:
+        # Dual-stack: aceita tanto IPv4 (10.x / 192.168.x) quanto IPv6 (fedora.local no iPhone!)
+        self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        super().server_bind()
 
 
 class SiriWebhookHandler(BaseHTTPRequestHandler):
@@ -227,7 +233,8 @@ def main() -> None:
         print_info()
         return
 
-    server = ReusableThreadingHTTPServer((BIND_ADDR, PORT), SiriWebhookHandler)
+    bind_host = "::" if BIND_ADDR in ("0.0.0.0", "::", "") else BIND_ADDR
+    server = ReusableThreadingHTTPServer((bind_host, PORT), SiriWebhookHandler)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
