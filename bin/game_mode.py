@@ -561,8 +561,7 @@ def exit_game_mode() -> None:
         stderr=subprocess.DEVNULL,
     )
 
-    prev_banners = state.get("prev_banners", True)
-    set_show_banners(bool(prev_banners))
+    set_show_banners(True)
 
     notify("Modo Jogo", "Big Picture encerrado. Configurações restauradas.")
 
@@ -582,6 +581,7 @@ def main() -> None:
             if STATE_FILE.exists():
                 exit_game_mode()
             else:
+                set_show_banners(True)
                 subprocess.Popen(
                     ["steam", "steam://close/bigpicture"],
                     stdout=subprocess.DEVNULL,
