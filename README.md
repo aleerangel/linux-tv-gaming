@@ -22,7 +22,7 @@ Automação completa para alternar sem atrito entre **jogar no sofá (TV Roku vi
    - Injeta automaticamente o wrapper `game_launch.sh %command%` (`DRI_PRIME=1` + `MESA_VK_DEVICE_SELECT` + `gamemoderun`) em jogos recém-instalados na Steam (`localconfig.vdf` com backup automático).
 5. **Praticidade de console ("Sofá / Zero teclado"):**
    - **Atalho no Controle (`Select + Start` por ~0,5s):** entra direto no Modo TV (ou restaura o PC ao segurar novamente), rodando em repouso com `0%` de CPU via `select()` em `/dev/input/event*`.
-   - **Controle por Voz via Siri (iPhone / Apple Watch):** micro-servidor HTTP local (`bin/siri_server.py`) protegido por token local (fora do Git) para acionar TV, PC, volume e restauração falando com a Siri.
+   - **Controle por Voz via Siri (iPhone / Apple Watch):** serviço em background (`bin/siri_server.py`) que escuta comandos via **relay HTTPS (`ntfy.sh`)** com tópico secreto gerado localmente (fora do Git) — funcionando em qualquer Wi-Fi ou 4G/5G sem precisar abrir porta no roteador (além de fallback HTTP local na porta `8787`).
    - **Modo Notebook automático:** se os monitores externos estiverem desconectados, pula o menu de escolha e já abre direto na tela do note corrigindo a escala.
    - **Não Perturbe automático** no GNOME durante a jogatina + **fallback inteligente de áudio** (volta para o fone USB/Bluetooth se disponível, ou cai para o áudio interno).
 
@@ -57,15 +57,16 @@ cd ~/Projetos/linux-tv-gaming
 *(Na primeira vez que instalar a extensão do GNOME Shell, encerre a sessão do GNOME e entre novamente para ativar a Camada 2).*
 
 ### 🎙️ Configurando a Siri no iPhone
-1. Libere a porta `8787/tcp` na rede local do Fedora (se sua zona do firewalld bloquear portas altas):
-   ```bash
-   sudo firewall-cmd --add-port=8787/tcp --permanent && sudo firewall-cmd --reload
-   ```
-2. Veja seu link de configuração com token gerado localmente (`~/.config/linux-tv-gaming/siri_token` — nunca vai pro Git):
+1. Gere e visualize suas URLs privadas no terminal (o tópico secreto fica salvo localmente em `~/.config/linux-tv-gaming/ntfy_topic` e nunca vai pro Git):
    ```bash
    ~/.local/bin/siri_server.py --info
    ```
-3. Abra o link `/setup?key=...` no Safari do iPhone, toque em **Copiar URL** e adicione uma ação **"Obter Conteúdo de URL"** no app **Atalhos** com o nome que deseja falar para a Siri (ex.: *"Jogar na TV"*, *"Sair do jogo"*, *"Desligar a TV"*).
+2. No app **Atalhos** (*Shortcuts*) do iPhone:
+   - Toque em **`+`** $\rightarrow$ **Adicionar Ação** $\rightarrow$ **"Obter Conteúdo de URL"** (*Get Contents of URL*, método `GET`).
+   - Cole a URL HTTPS da ação desejada (ex.: `https://ntfy.sh/ltvg-.../publish?message=tv`).
+   - Renomeie o atalho com a frase que você quer falar para a Siri (ex.: *"Jogar na TV"*, *"Jogar no PC"*, *"Sair do jogo"*, *"Desligar a TV"*).
+
+*(Opcional — modo 100% LAN sem internet: o mesmo serviço também escuta em dual-stack IPv4/IPv6 na porta `8787` com token em `~/.config/linux-tv-gaming/siri_token`, exibido no `--info` caso seu roteador não isole dispositivos no Wi-Fi).*
 
 ---
 
@@ -88,13 +89,15 @@ Edite o arquivo [`config.json`](config.json) na raiz:
 │   ├── roku_control.py                # Controle da Roku TV via SSDP/ECP + fallback de áudio
 │   ├── x11_pin_monitor.py             # Camada 1: fixador X11 (_NET_WM_FULLSCREEN_MONITORS)
 │   ├── controller_hotkey.py           # Daemon evdev para Select+Start no controle
+│   ├── siri_server.py                 # Integração Siri (relay HTTPS ntfy.sh + webhook local 8787)
 │   ├── sync_steam_launch_options.py   # Aplica game_launch.sh automaticamente em jogos novos da Steam
 │   ├── game_launch.sh                 # Wrapper de GPU dedicada + gamemoderun + fixador de tela
 │   └── settings.py                    # Leitor do config.json
 ├── config/
 │   ├── gamemode.ini                   # Perfil Feral GameMode (governor performance + AMD DPM high)
 │   └── systemd/
-│       └── controller-hotkey.service  # Unidade systemd --user (gnome-session.target)
+│       ├── controller-hotkey.service  # Unidade systemd --user do controle (gnome-session.target)
+│       └── siri-webhook.service       # Unidade systemd --user do servidor Siri
 └── gnome-extension/
     └── game-tv-mover@local/           # Camada 2: extensão nativa GNOME Shell 50/51 (Mutter)
 ```
