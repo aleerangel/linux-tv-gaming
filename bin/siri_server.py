@@ -10,6 +10,9 @@ import secrets
 import socket
 import subprocess
 import sys
+import threading
+import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -24,25 +27,27 @@ BIND_ADDR = str(_CFG["siri"]["bind"])
 PORT = int(_CFG["siri"]["port"])
 
 TOKEN_FILE = Path.home() / ".config/linux-tv-gaming/siri_token"
+NTFY_TOPIC_FILE = Path.home() / ".config/linux-tv-gaming/ntfy_topic"
 STATE_FILE = Path("/tmp/game_mode_state.json")
 
 GAME_MODE_PY = SCRIPT_DIR / "game_mode.py"
 ROKU_CONTROL_PY = SCRIPT_DIR / "roku_control.py"
 
 
-def get_or_create_token() -> str:
-    TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
-    if TOKEN_FILE.exists():
-        tok = TOKEN_FILE.read_text(encoding="utf-8").strip()
-        if tok:
-            return tok
-    tok = secrets.token_urlsafe(12)
-    TOKEN_FILE.write_text(tok + "\n", encoding="utf-8")
-    os.chmod(TOKEN_FILE, 0o600)
-    return tok
+def get_or_create_secret(path: Path, nbytes: int = 12, prefix: str = "") -> str:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        val = path.read_text(encoding="utf-8").strip()
+        if val:
+            return val
+    val = prefix + secrets.token_urlsafe(nbytes).replace("-", "").replace("_", "")
+    path.write_text(val + "\n", encoding="utf-8")
+    os.chmod(path, 0o600)
+    return val
 
 
-TOKEN = get_or_create_token()
+TOKEN = get_or_create_secret(TOKEN_FILE, 12)
+NTFY_TOPIC = get_or_create_secret(NTFY_TOPIC_FILE, 18, prefix="ltvg-")
 
 ACTIONS: dict[str, tuple[str, list[str]]] = {
     "/tv": ("Modo Jogo na TV iniciado", [str(GAME_MODE_PY), "--tv"]),
@@ -212,26 +217,84 @@ class SiriWebhookHandler(BaseHTTPRequestHandler):
         self._handle()
 
 
+def dispatch_action(route_key: str) -> tuple[bool, str]:
+    key = "/" + route_key.strip().lstrip("/").lower()
+    if key == "/exit":
+        key = "/sair"
+    if key not in ACTIONS:
+        return False, f"Ação desconhecida: {route_key}"
+    msg, cmd = ACTIONS[key]
+    env = controller_hotkey.get_graphical_env()
+    subprocess.Popen(
+        cmd,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return True, msg
+
+
+def ntfy_listener_loop() -> None:
+    """
+    Escuta comandos HTTPS via ntfy.sh em tempo real (outbound HTTPS 443).
+    Funciona em qualquer roteador (mesmo com isolamento Wi-Fi ou 4G/5G) e nunca quebra se o IP mudar.
+    """
+    stream_url = f"https://ntfy.sh/{NTFY_TOPIC}/json"
+    backoff = 2.0
+    while True:
+        try:
+            req = urllib.request.Request(
+                stream_url,
+                headers={"User-Agent": "linux-tv-gaming/1.0"},
+            )
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                backoff = 2.0
+                for raw_line in resp:
+                    line = raw_line.decode("utf-8", errors="ignore").strip()
+                    if not line:
+                        continue
+                    try:
+                        ev = json.loads(line)
+                    except Exception:
+                        continue
+                    if ev.get("event") != "message":
+                        continue
+                    # Ignora mensagens antigas (> 30s)
+                    msg_time = int(ev.get("time") or 0)
+                    if msg_time and abs(time.time() - msg_time) > 30:
+                        continue
+                    action_name = str(ev.get("message") or "").strip().lower()
+                    if action_name:
+                        dispatch_action(action_name)
+        except Exception:
+            time.sleep(backoff)
+            backoff = min(backoff * 1.5, 20.0)
+
+
 def print_info() -> None:
-    addrs = get_local_addresses()
-    primary_host = addrs[0]
-    print("=== Servidor Siri (linux-tv-gaming) ===")
-    print(f"Porta: {PORT}")
-    print(f"Token (local, fora do Git): {TOKEN}")
-    print("\nAbra este link no Safari do seu iPhone para copiar os comandos com 1 toque:")
-    for h in addrs:
-        print(f"  http://{h}:{PORT}/setup?key={TOKEN}")
-    print("\nOu use diretamente no app Atalhos ('Obter Conteúdo de URL'):")
+    print("=== Comandos da Siri via HTTPS (Recomendado - funciona em qualquer Wi-Fi ou 5G!) ===")
+    print("No app Atalhos do iPhone -> '+' -> 'Obter Conteúdo de URL' -> cole a URL da ação:\n")
     for route, (desc, _) in ACTIONS.items():
         if route == "/toggle":
             continue
-        print(f"  {desc:35s} -> http://{primary_host}:{PORT}{route}?key={TOKEN}")
+        cmd_name = route.lstrip("/")
+        print(f"  {desc:35s} -> https://ntfy.sh/{NTFY_TOPIC}/publish?message={cmd_name}")
+
+    addrs = get_local_addresses()
+    primary_host = addrs[0]
+    print(f"\n=== Alternativa Rede Local (Porta {PORT}) ===")
+    for h in addrs:
+        print(f"  http://{h}:{PORT}/setup?key={TOKEN}")
+    print(f"  Exemplo direto: http://{primary_host}:{PORT}/tv?key={TOKEN}")
 
 
 def main() -> None:
     if "--info" in sys.argv:
         print_info()
         return
+
+    t = threading.Thread(target=ntfy_listener_loop, daemon=True)
+    t.start()
 
     bind_host = "::" if BIND_ADDR in ("0.0.0.0", "::", "") else BIND_ADDR
     server = ReusableThreadingHTTPServer((bind_host, PORT), SiriWebhookHandler)
