@@ -59,12 +59,7 @@ ACTIONS: dict[str, tuple[str, list[str]]] = {
 
 def get_local_addresses() -> list[str]:
     addrs: list[str] = []
-    # Hostname mDNS (.local via Avahi)
-    hn = socket.gethostname()
-    if hn and hn != "localhost":
-        addrs.append(f"{hn}.local")
-
-    # IP da rede local
+    # IP da rede local primeiro (funciona mesmo em roteadores que filtram mDNS)
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.connect(("8.8.8.8", 80))
@@ -74,6 +69,13 @@ def get_local_addresses() -> list[str]:
             addrs.append(lan_ip)
     except Exception:
         pass
+
+    # Hostname mDNS (.local via Avahi)
+    hn = socket.gethostname()
+    if hn and hn not in ("localhost", "sandbox"):
+        mdns = f"{hn}.local"
+        if mdns not in addrs:
+            addrs.append(mdns)
 
     # IP do Tailscale (se ativo)
     try:
@@ -86,6 +88,10 @@ def get_local_addresses() -> list[str]:
         pass
 
     return addrs or ["fedora.local"]
+
+
+class ReusableThreadingHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
 
 
 class SiriWebhookHandler(BaseHTTPRequestHandler):
@@ -221,7 +227,7 @@ def main() -> None:
         print_info()
         return
 
-    server = ThreadingHTTPServer((BIND_ADDR, PORT), SiriWebhookHandler)
+    server = ReusableThreadingHTTPServer((BIND_ADDR, PORT), SiriWebhookHandler)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

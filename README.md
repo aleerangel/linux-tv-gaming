@@ -57,9 +57,9 @@ cd ~/Projetos/linux-tv-gaming
 *(Na primeira vez que instalar a extensão do GNOME Shell, encerre a sessão do GNOME e entre novamente para ativar a Camada 2).*
 
 ### 🎙️ Configurando a Siri no iPhone
-1. Libere a porta `8765/tcp` na rede local do Fedora:
+1. Libere a porta `8787/tcp` na rede local do Fedora (se sua zona do firewalld bloquear portas altas):
    ```bash
-   sudo firewall-cmd --add-port=8765/tcp --permanent && sudo firewall-cmd --reload
+   sudo firewall-cmd --add-port=8787/tcp --permanent && sudo firewall-cmd --reload
    ```
 2. Veja seu link de configuração com token gerado localmente (`~/.config/linux-tv-gaming/siri_token` — nunca vai pro Git):
    ```bash
