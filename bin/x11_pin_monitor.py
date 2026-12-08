@@ -479,7 +479,7 @@ def place_steam_on_pc(display_name: bytes) -> None:
             "moveresize": x11.XInternAtom(dpy, b"_NET_MOVERESIZE_WINDOW", 0),
         }
 
-        deadline = time.time() + 8.0
+        deadline = time.time() + 12.0
         placed_count = 0
 
         while time.time() < deadline:

@@ -547,9 +547,12 @@ def exit_game_mode() -> None:
 
     time.sleep(0.35)
 
-    # 2. Fecha o Big Picture e encaixa a janela desktop da Steam certinho no Monitor 34"
+    # 2. Reinicia a Steam em background após restaurar a escala do eDP-2,
+    # evitando que a interface desktop da Steam fique minúscula (1x dentro do XWayland 2x)
+    if shutdown_steam_if_running():
+        wait_steam_exit(timeout=6.0)
     subprocess.Popen(
-        ["steam", "steam://close/bigpicture"],
+        ["steam"],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
