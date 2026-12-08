@@ -342,11 +342,18 @@ def is_game_window(
 
 
 def is_strict_game_window(dpy: int, w: int, atoms: dict[str, int]) -> tuple[bool, str]:
-    """Identifica positivamente janelas de jogos (Steam, Proton, Heroic/UMU, Wine .exe) sem afetar apps comuns."""
+    """Identifica positivamente janelas de jogos (Steam Big Picture, Proton, Heroic/UMU, Wine .exe) sem afetar apps comuns."""
     w_cls = get_string_prop(dpy, w, atoms["wm_class"])
     cls_lower = w_cls.lower()
     if not cls_lower:
         return False, ""
+
+    # Captura a janela do Steam Big Picture sem precisar reiniciar a Steam!
+    if "steam" in cls_lower:
+        w_name = get_string_prop(dpy, w, atoms["wm_name"]).lower()
+        win_states = set(get_ulong_prop(dpy, w, atoms["wm_state"]))
+        if "big picture" in w_name or (atoms["fs_state"] in win_states and "steam" in cls_lower):
+            return True, f"steam_big_picture name='{w_name}'"
 
     tokens = cls_lower.split()
     if any(tok in IGNORE_CLASSES for tok in tokens):
@@ -378,6 +385,7 @@ def run_daemon(display_name: bytes) -> None:
             "client_list": x11.XInternAtom(dpy, b"_NET_CLIENT_LIST", 0),
             "wm_pid": x11.XInternAtom(dpy, b"_NET_WM_PID", 0),
             "wm_class": x11.XInternAtom(dpy, b"WM_CLASS", 0),
+            "wm_name": x11.XInternAtom(dpy, b"_NET_WM_NAME", 0),
             "steam_game": x11.XInternAtom(dpy, b"STEAM_GAME", 0),
             "fs_monitors": x11.XInternAtom(dpy, b"_NET_WM_FULLSCREEN_MONITORS", 0),
             "wm_state": x11.XInternAtom(dpy, b"_NET_WM_STATE", 0),
@@ -568,6 +576,7 @@ def main() -> None:
             "client_list": x11.XInternAtom(dpy, b"_NET_CLIENT_LIST", 0),
             "wm_pid": x11.XInternAtom(dpy, b"_NET_WM_PID", 0),
             "wm_class": x11.XInternAtom(dpy, b"WM_CLASS", 0),
+            "wm_name": x11.XInternAtom(dpy, b"_NET_WM_NAME", 0),
             "steam_game": x11.XInternAtom(dpy, b"STEAM_GAME", 0),
             "fs_monitors": x11.XInternAtom(dpy, b"_NET_WM_FULLSCREEN_MONITORS", 0),
             "wm_state": x11.XInternAtom(dpy, b"_NET_WM_STATE", 0),

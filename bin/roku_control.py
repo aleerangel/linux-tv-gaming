@@ -14,7 +14,8 @@ import settings  # noqa: E402
 
 _CFG = settings.load_config()
 
-CACHE_FILE = Path("/tmp/roku_ip.txt")
+CACHE_FILE = Path.home() / ".cache/linux-tv-gaming/roku_ip.txt"
+CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
 
 SSDP_ADDR = "239.255.255.250"
 SSDP_PORT = 1900

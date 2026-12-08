@@ -3,6 +3,7 @@ import json
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -466,10 +467,10 @@ def enter_game_mode(forced_choice: str | None = None) -> None:
             "prev_banners": prev_banners,
         }))
         start_pin_daemon()
-        was_running = shutdown_steam_if_running()
-        if was_running:
-            wait_steam_exit(timeout=6.0)
+        # Só reinicia a Steam se houver jogo recém-instalado precisando de LaunchOptions!
         if sync_steam_launch_options.needs_sync():
+            if shutdown_steam_if_running():
+                wait_steam_exit(timeout=6.0)
             sync_steam_launch_options.sync_all()
         open_big_picture()
         notify("Modo Jogo", "Steam Big Picture aberto no PC (3440x1440 nativo).")
@@ -478,13 +479,27 @@ def enter_game_mode(forced_choice: str | None = None) -> None:
 
     if choice == "tv":
         prev_sink = get_default_sink()
+        need_steam_sync = sync_steam_launch_options.needs_sync()
+        was_running = shutdown_steam_if_running() if need_steam_sync else False
 
-        # 1. Fecha Steam em background e LIGA a TV primeiro (antes do gdctl!)
-        was_running = shutdown_steam_if_running()
-        roku_control.turn_on_and_switch(PC_HDMI_PORT, set_tv_audio=True)
+        tv_already_detected = (
+            TV_CONNECTOR in modes
+            and any(TV_CONNECTOR in lm.get("connectors", []) for lm in logical_monitors)
+        )
 
-        # 2. Aguarda a TV aparecer ativa no gdctl caso estivesse desligada
-        wait_for_connector(TV_CONNECTOR, timeout=10.0)
+        if tv_already_detected:
+            # Dispara comandos de rede da Roku TV em paralelo enquanto já abre o Big Picture!
+            roku_thread = threading.Thread(
+                target=roku_control.turn_on_and_switch,
+                args=(PC_HDMI_PORT, True),
+            )
+            roku_thread.start()
+        else:
+            # TV estava desligada sem sinal HDMI: liga primeiro e aguarda hotplug
+            roku_control.turn_on_and_switch(PC_HDMI_PORT, set_tv_audio=True)
+            wait_for_connector(TV_CONNECTOR, timeout=10.0)
+            roku_thread = None
+
         apply_gaming_display_layout(TV_CONNECTOR)
 
         STATE_FILE.write_text(json.dumps({
@@ -495,13 +510,17 @@ def enter_game_mode(forced_choice: str | None = None) -> None:
         }))
         start_pin_daemon()
 
-        if was_running:
-            wait_steam_exit(timeout=6.0)
-        if sync_steam_launch_options.needs_sync():
+        if need_steam_sync:
+            if was_running:
+                wait_steam_exit(timeout=6.0)
             sync_steam_launch_options.sync_all()
+
         open_big_picture()
         notify("Modo Jogo", "Modo TV ativado (HDMI-1 1920x1080 nativo + Steam Big Picture).")
         set_show_banners(False)
+
+        if roku_thread is not None:
+            roku_thread.join(timeout=8.0)
 
 
 def exit_game_mode() -> None:
