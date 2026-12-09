@@ -430,6 +430,18 @@ def turn_on_and_switch(hdmi_port, set_tv_audio=True):
     - Se estiver desligada, envia PowerOn (com confirmação) e aguarda ligar.
     - Só envia troca de HDMI se ela ainda não estiver nessa entrada (evita piscar a tela).
     """
+    if not get_roku_ip():
+        subprocess.run(
+            [
+                "notify-send",
+                "Roku TV não encontrada",
+                "TV desligada da rede. Ative 'Início rápido da TV' em Sistema → Energia na TV.",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return False
+
     already_on = is_tv_powered_on()
     if not already_on:
         ok = send_command("keypress/PowerOn")
