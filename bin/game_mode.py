@@ -382,6 +382,19 @@ def start_pin_daemon() -> None:
     )
 
 
+def call_extension_dbus(method: str) -> None:
+    subprocess.run(
+        [
+            "gdbus", "call", "--session",
+            "--dest", "org.gnome.Shell",
+            "--object-path", "/org/gnome/Shell/Extensions/GameTvMover",
+            "--method", f"org.gnome.Shell.Extensions.GameTvMover.{method}",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
 def open_big_picture() -> None:
     subprocess.Popen(
         ["steam", "steam://open/bigpicture"],
@@ -459,6 +472,7 @@ def enter_game_mode(forced_choice: str | None = None) -> None:
         return
 
     if choice == "pc":
+        call_extension_dbus("SnapshotWindows")
         target_conn = PC_CONNECTOR if PC_CONNECTOR in modes else next(iter(modes))
         apply_gaming_display_layout(target_conn)
         STATE_FILE.write_text(json.dumps({
@@ -478,6 +492,7 @@ def enter_game_mode(forced_choice: str | None = None) -> None:
         return
 
     if choice == "tv":
+        call_extension_dbus("SnapshotWindows")
         prev_sink = get_default_sink()
         need_steam_sync = sync_steam_launch_options.needs_sync()
         was_running = shutdown_steam_if_running() if need_steam_sync else False
@@ -546,6 +561,7 @@ def exit_game_mode() -> None:
         roku_control.restore_or_fallback_audio(prev_sink)
 
     time.sleep(0.35)
+    call_extension_dbus("RestoreWindows")
 
     # 2. Reinicia a Steam em background após restaurar a escala do eDP-2,
     # evitando que a interface desktop da Steam fique minúscula (1x dentro do XWayland 2x)

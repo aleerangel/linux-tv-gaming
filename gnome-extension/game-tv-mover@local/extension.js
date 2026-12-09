@@ -4,10 +4,24 @@ import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 
 const STATE_PATH = '/tmp/game_mode_state.json';
 const EXIT_STAMP_PATH = '/tmp/game_mode_exit_pc.stamp';
+const KNOWN_CONNECTORS = ['DP-1', 'DP-3', 'eDP-2', 'HDMI-1', 'DP-2', 'HDMI-2', 'eDP-1'];
+
+const DBUS_IFACE = `
+<node>
+  <interface name="org.gnome.Shell.Extensions.GameTvMover">
+    <method name="SnapshotWindows"/>
+    <method name="RestoreWindows"/>
+  </interface>
+</node>`;
 
 export default class GameTvMoverExtension extends Extension {
     enable() {
         this._timeouts = new Set();
+        this._savedWindowMonitors = new Map();
+
+        this._dbusImpl = Gio.DBusExportedObject.wrapJSObject(DBUS_IFACE, this);
+        this._dbusImpl.export(Gio.DBus.session, '/org/gnome/Shell/Extensions/GameTvMover');
+
         this._winCreatedId = global.display.connect('window-created', (_display, win) => {
             this._handleWindow(win);
         });
@@ -18,10 +32,70 @@ export default class GameTvMoverExtension extends Extension {
             global.display.disconnect(this._winCreatedId);
             this._winCreatedId = 0;
         }
+        if (this._dbusImpl) {
+            this._dbusImpl.unexport();
+            this._dbusImpl = null;
+        }
         for (const id of this._timeouts) {
             GLib.source_remove(id);
         }
         this._timeouts.clear();
+        this._savedWindowMonitors.clear();
+    }
+
+    _getIndexToConnectorMap(monitorManager) {
+        const map = new Map();
+        for (const conn of KNOWN_CONNECTORS) {
+            const idx = monitorManager.get_monitor_for_connector(conn);
+            if (idx >= 0)
+                map.set(idx, conn);
+        }
+        return map;
+    }
+
+    SnapshotWindows() {
+        this._savedWindowMonitors.clear();
+        const monitorManager = global.backend.get_monitor_manager();
+        const idxToConn = this._getIndexToConnectorMap(monitorManager);
+
+        for (const actor of global.get_window_actors()) {
+            const win = actor.meta_window;
+            if (!win || this._isGameWindow(win))
+                continue;
+            const wmClass = (win.get_wm_class() || '').toLowerCase();
+            if (wmClass === 'steam')
+                continue;
+            const conn = idxToConn.get(win.get_monitor());
+            if (conn)
+                this._savedWindowMonitors.set(win.get_id(), conn);
+        }
+    }
+
+    RestoreWindows() {
+        if (this._savedWindowMonitors.size === 0)
+            return;
+
+        const monitorManager = global.backend.get_monitor_manager();
+        const actorsById = new Map();
+        for (const actor of global.get_window_actors()) {
+            if (actor.meta_window)
+                actorsById.set(actor.meta_window.get_id(), actor.meta_window);
+        }
+
+        for (const [winId, conn] of this._savedWindowMonitors.entries()) {
+            const win = actorsById.get(winId);
+            if (!win)
+                continue;
+            const targetIdx = monitorManager.get_monitor_for_connector(conn);
+            if (targetIdx >= 0 && win.get_monitor() !== targetIdx) {
+                try {
+                    win.move_to_monitor(targetIdx);
+                } catch (_e) {
+                    // Ignora janela fechada/transitória
+                }
+            }
+        }
+        this._savedWindowMonitors.clear();
     }
 
     _getTargetConnector() {
